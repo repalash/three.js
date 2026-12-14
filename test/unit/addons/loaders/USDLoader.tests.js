@@ -412,7 +412,9 @@ def Xform "Root"
 
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
-				const quad = ( name, material = '' ) => `#usda 1.0
+				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
+
+				const quad = ( uvs, material = '' ) => `#usda 1.0
 def Xform "Root"
 {
 	def Mesh "Quad"
@@ -420,9 +422,9 @@ def Xform "Root"
 		int[] faceVertexCounts = [4]
 		int[] faceVertexIndices = [0, 1, 2, 3]
 		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
-		float2[] primvars:${ name } = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+		${ Object.entries( uvs ).map( ( [ name, [ type, values ]] ) => `${ type } primvars:${ name } = ${ values } (
 			interpolation = "vertex"
-		)
+		)` ).join( '\n\t\t' ) }
 		${ material ? 'rel material:binding = </Root/Material>' : '' }
 	}
 	${ material ? `def Material "Material"
@@ -431,24 +433,51 @@ def Xform "Root"
 	}` : '' }
 }`;
 
-				const reader = ( varname ) => `def Shader "Reader"
+				// A UsdPreviewSurface whose color is a texture read through "Reader", plus `extra` shaders
+				const textured = ( varname, extra = '' ) => `token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		${ extra }
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			color3f inputs:diffuseColor.connect = </Root/Material/Texture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Texture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </Root/Material/Reader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Reader"
 		{
 			uniform token info:id = "UsdPrimvarReader_float2"
 			${ varname }
 			float2 outputs:result
 		}`;
 
-				const uvOf = ( usda ) => new USDLoader().parse( usda ).getObjectByName( 'Quad' ).geometry.attributes.uv;
+				const uvOf = ( usda ) => {
 
-				const uv = uvOf( quad( 'Texture_uv', reader( 'string inputs:varname = "Texture_uv"' ) ) );
-				assert.ok( uv, 'A float2[] primvar named by the reader\'s varname is the UV set.' );
-				assert.deepEqual( uv && Array.from( uv.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'Its values are used.' );
+					const uv = new USDLoader().parse( usda ).getObjectByName( 'Quad' ).geometry.attributes.uv;
+					return uv && Array.from( uv.array ).slice( 0, 4 );
+
+				};
+
+				assert.deepEqual( uvOf( quad( { Texture_uv: [ 'float2[]', QUAD ] }, textured( 'string inputs:varname = "Texture_uv"' ) ) ), [ 0, 0, 1, 0 ], 'The float2[] primvar the texture\'s reader names is the UV set.' );
 
 				const connected = `string inputs:frame:stPrimvarName = "myUVs"
-		${ reader( 'string inputs:varname.connect = </Root/Material.inputs:frame:stPrimvarName>' ) }`;
-				assert.ok( uvOf( quad( 'myUVs', connected ) ), 'The varname is followed through a connection.' );
+		${ textured( 'string inputs:varname.connect = </Root/Material.inputs:frame:stPrimvarName>' ) }`;
+				assert.ok( uvOf( quad( { myUVs: [ 'float2[]', QUAD ] }, connected ) ), 'The varname is followed through a connection.' );
 
-				assert.ok( uvOf( quad( 'Texture_uv' ) ), 'Without a material, a float2[] primvar is the UV set.' );
+				const unused = `def Shader "Unused"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "unused"
+			float2 outputs:result
+		}`;
+				const uvs = { unused: [ 'float2[]', '[(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)]' ], st: [ 'texCoord2f[]', QUAD ] };
+				assert.deepEqual( uvOf( quad( uvs, textured( 'string inputs:varname = "st"', unused ) ) ), [ 0, 0, 1, 0 ], 'A reader nothing uses does not decide.' );
+
+				assert.ok( uvOf( quad( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'Without a material, a float2[] primvar is the UV set.' );
 
 			} );
 
