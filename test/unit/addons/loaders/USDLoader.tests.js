@@ -949,6 +949,72 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'gives OpenPBR image nodes the default UV set', ( assert ) => {
+
+				// The PreviewSurface's normal map reads detail; the OpenPBR base color is an arnold:image
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:detail = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		token outputs:arnold:surface.connect = </Root/Material/PBR.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Material/NormalTexture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTexture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/DetailReader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "DetailReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "detail"
+			float2 outputs:result
+		}
+		def Shader "PBR"
+		{
+			uniform token info:id = "arnold:openpbr_surface"
+			color3f inputs:base_color.connect = </Root/Material/Image.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Image"
+		{
+			uniform token info:id = "arnold:image"
+			asset inputs:filename = @/examples/textures/uv_grid_directx.jpg@
+			color3f outputs:rgb
+		}
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Quad' );
+				const uvs = ( texture ) => Array.from( mesh.geometry.attributes[ texture.channel === 0 ? 'uv' : 'uv' + texture.channel ].array );
+
+				assert.notStrictEqual( mesh.material.map, mesh.material.normalMap, 'The map is the Arnold image.' );
+				assert.deepEqual( uvs( mesh.material.normalMap ).slice( 0, 2 ), [ 0.5, 0.5 ], 'The normal map\'s channel holds detail.' );
+				assert.deepEqual( uvs( mesh.material.map ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'The Arnold image\'s channel holds the default set, st.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
