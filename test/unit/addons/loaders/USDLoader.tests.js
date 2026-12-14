@@ -802,6 +802,94 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'reads texture coordinates by their authored interpolation', ( assert ) => {
+
+				// Four points and four face-vertices, starting at point 1
+				const quad = ( primvars, subsets ) => `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [1, 2, 3, 0]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		${ primvars }
+		${ subsets ? `def GeomSubset "All"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+		}` : '' }
+	}
+}`;
+				const faceVarying = `texCoord2f[] primvars:st = [(0.1, 0.1), (0.2, 0.2), (0.3, 0.3), (0.4, 0.4)] (
+			interpolation = "faceVarying"
+		)`;
+				const indexedVertex = `texCoord2f[] primvars:st = [(0.1, 0.1), (0.9, 0.9)] (
+			interpolation = "vertex"
+		)
+		int[] primvars:st:indices = [0, 1, 1, 0]`;
+
+				const data = new USDAParser().parseData( quad( faceVarying, false ) );
+				assert.strictEqual( data.specsByPath[ '/Root/Quad.primvars:st' ].fields.interpolation, 'faceVarying', 'USDAParser keeps the interpolation.' );
+
+				const firstTriangle = ( usda ) => Array.from( new USDLoader().parse( usda ).getObjectByName( 'Quad' ).geometry.attributes.uv.array ).slice( 0, 6 ).map( v => Math.round( v * 10 ) / 10 );
+
+				for ( const subsets of [ false, true ] ) {
+
+					assert.deepEqual( firstTriangle( quad( faceVarying, subsets ) ), [ 0.1, 0.1, 0.2, 0.2, 0.3, 0.3 ], `faceVarying values follow the face-vertices${ subsets ? ', with subsets' : '' }.` );
+					assert.deepEqual( firstTriangle( quad( indexedVertex, subsets ) ), [ 0.9, 0.9, 0.9, 0.9, 0.1, 0.1 ], `Indexed vertex values follow the points${ subsets ? ', with subsets' : '' }.` );
+
+				}
+
+			} );
+
+			QUnit.test( 'gives a primitive\'s textures its one generated UV set', ( assert ) => {
+
+				const texture = ( name, reader, varname ) => `def Shader "${ name }"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/${ reader }.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${ reader }"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${ varname }"
+			float2 outputs:result
+		}`;
+
+				// The normal map (reading st1) comes before the color (reading st)
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Cube "Box"
+	{
+		rel material:binding = </Root/Material>
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Material/NormalTexture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </Root/Material/ColorTexture.outputs:rgb>
+			token outputs:surface
+		}
+		${ texture( 'NormalTexture', 'ST1Reader', 'st1' ) }
+		${ texture( 'ColorTexture', 'STReader', 'st' ) }
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Box' );
+
+				assert.ok( mesh.geometry.attributes.uv && ! mesh.geometry.attributes.uv1, 'The box has one UV set.' );
+				assert.strictEqual( mesh.material.map.channel, 0, 'The color texture reads it.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
