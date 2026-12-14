@@ -410,6 +410,63 @@ def Xform "Root"
 			} );
 
 
+			QUnit.test( 'gives each texture coordinate primvar a UV channel', async ( assert ) => {
+
+				const texture = ( name, reader, varname ) => `def Shader "${ name }"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/${ reader }.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${ reader }"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${ varname }"
+			float2 outputs:result
+		}`;
+
+				// The normal map (reading detail) comes before the color (reading st)
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:detail = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Material/NormalTexture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </Root/Material/ColorTexture.outputs:rgb>
+			token outputs:surface
+		}
+		${ texture( 'NormalTexture', 'DetailReader', 'detail' ) }
+		${ texture( 'ColorTexture', 'STReader', 'st' ) }
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Quad' );
+
+				assert.deepEqual( Array.from( mesh.geometry.attributes.uv.array ).slice( 0, 2 ), [ 0.5, 0.5 ], 'uv holds the first primvar the textures read (detail).' );
+				assert.deepEqual( Array.from( mesh.geometry.attributes.uv1.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'uv1 holds the second (st).' );
+				assert.strictEqual( mesh.material.normalMap.channel, 0, 'The normal map reads channel 0.' );
+				assert.strictEqual( mesh.material.map.channel, 1, 'The color texture reads channel 1.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
