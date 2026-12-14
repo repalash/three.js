@@ -657,6 +657,84 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'follows a chain of transforms to the texture\'s UV set', ( assert ) => {
+
+				// The normal map reads st1 directly; the color reads st through two transforms
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st1 = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Material/NormalTexture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </Root/Material/ColorTexture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTexture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/ST1Reader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "ST1Reader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "st1"
+			float2 outputs:result
+		}
+		def Shader "ColorTexture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/Outer.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Outer"
+		{
+			uniform token info:id = "UsdTransform2d"
+			float2 inputs:in.connect = </Root/Material/Inner.outputs:result>
+			float2 outputs:result
+		}
+		def Shader "Inner"
+		{
+			uniform token info:id = "UsdTransform2d"
+			float2 inputs:in.connect = </Root/Material/STReader.outputs:result>
+			float2 outputs:result
+		}
+		def Shader "STReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "st"
+			float2 outputs:result
+		}
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Quad' );
+
+				assert.deepEqual( Array.from( mesh.geometry.attributes.uv1.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'uv1 holds st.' );
+				assert.strictEqual( mesh.material.normalMap.channel, 0, 'The normal map reads channel 0 (st1).' );
+				assert.strictEqual( mesh.material.map.channel, 1, 'The color texture reads channel 1 (st), through both transforms.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
