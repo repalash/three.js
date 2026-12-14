@@ -467,6 +467,64 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'gives texture shaders outside the material the material\'s UV channels', ( assert ) => {
+
+				const texture = ( name, reader, varname ) => `def Shader "${ name }"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Shaders/${ reader }.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "${ reader }"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${ varname }"
+			float2 outputs:result
+		}`;
+
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:detail = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+	}
+	def Scope "Shaders"
+	{
+		${ texture( 'NormalTexture', 'DetailReader', 'detail' ) }
+		${ texture( 'ColorTexture', 'STReader', 'st' ) }
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Shaders/NormalTexture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </Root/Shaders/ColorTexture.outputs:rgb>
+			token outputs:surface
+		}
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Quad' );
+
+				assert.deepEqual( Array.from( mesh.geometry.attributes.uv1.array ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'uv1 holds st.' );
+				assert.strictEqual( mesh.material.normalMap.channel, 0, 'The normal map reads channel 0 (detail).' );
+				assert.strictEqual( mesh.material.map.channel, 1, 'The color texture reads channel 1 (st).' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
