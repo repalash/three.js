@@ -735,6 +735,73 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'gives every corner the value of a constant or uniform texture coordinate primvar', ( assert ) => {
+
+				// Two triangles whose material reads `name`
+				const quad = ( name, values, subsets ) => `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [3, 3]
+		int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		float2[] primvars:${ name } = ${ values }
+		rel material:binding = </Root/Material>
+		${ subsets ? `def GeomSubset "All"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0, 1]
+			rel material:binding = </Root/Material>
+		}` : '' }
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			color3f inputs:diffuseColor.connect = </Root/Material/Texture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "Texture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			float2 inputs:st.connect = </Root/Material/Reader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "Reader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "${ name }"
+			float2 outputs:result
+		}
+	}
+}`;
+
+				const uvOf = ( usda ) => new USDLoader().parse( usda ).getObjectByName( 'Quad' ).geometry.attributes.uv;
+
+				for ( const subsets of [ false, true ] ) {
+
+					const constant = uvOf( quad( 'fixed', '[(0.25, 0.75)]', subsets ) );
+					assert.strictEqual( constant.count, 6, `A constant primvar has a value per corner${ subsets ? ', with subsets' : '' }.` );
+					assert.deepEqual( Array.from( constant.array ).slice( 8, 12 ), [ 0.25, 0.75, 0.25, 0.75 ], 'Each corner has the one value.' );
+
+					const uniform = uvOf( quad( 'perFace', '[(0.25, 0.25), (0.75, 0.75)]', subsets ) );
+					assert.strictEqual( uniform.count, 6, `A uniform primvar has a value per corner${ subsets ? ', with subsets' : '' }.` );
+					assert.deepEqual( Array.from( uniform.array ), [ 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75 ], 'Each corner has its face\'s value.' );
+
+				}
+
+				const unmatched = uvOf( quad( 'odd', '[(0, 0), (1, 1), (0.5, 0.5)]', false ) );
+				assert.notOk( unmatched && unmatched.count !== 6, 'A primvar of no matching size gives no uv of another size.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
