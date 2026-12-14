@@ -513,6 +513,47 @@ def Xform "Root"
 }`;
 				assert.deepEqual( uvOf( subsets ), [ 0, 0, 1, 0 ], 'With subsets, the materials they are drawn with decide, not a mesh material they replace.' );
 
+				const twoSubsets = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [3, 3]
+		int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:other = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = ${ QUAD } (
+			interpolation = "vertex"
+		)
+		def GeomSubset "First"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+			rel material:binding = </Root/A>
+		}
+		def GeomSubset "Second"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [1]
+			rel material:binding = </Root/B>
+		}
+	}
+	def Material "A"
+	{
+		${ textured( 'string inputs:varname = "other"', '', '/Root/A' ) }
+	}
+	def Material "B"
+	{
+		${ textured( 'string inputs:varname = "st"', '', '/Root/B' ) }
+	}
+}`;
+				const twoUV = Array.from( new USDLoader().parse( twoSubsets ).getObjectByName( 'Quad' ).geometry.attributes.uv.array );
+				assert.deepEqual( twoUV.slice( 6, 12 ), [ 0, 0, 1, 1, 0, 1 ], 'Each subset takes the UV set its own material reads.' );
+
 			} );
 
 		} );
