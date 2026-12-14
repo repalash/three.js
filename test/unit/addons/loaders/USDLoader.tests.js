@@ -434,18 +434,18 @@ def Xform "Root"
 }`;
 
 				// A UsdPreviewSurface whose color is a texture read through "Reader", plus `extra` shaders
-				const textured = ( varname, extra = '' ) => `token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+				const textured = ( varname, extra = '', mat = '/Root/Material' ) => `token outputs:surface.connect = <${ mat }/Surface.outputs:surface>
 		${ extra }
 		def Shader "Surface"
 		{
 			uniform token info:id = "UsdPreviewSurface"
-			color3f inputs:diffuseColor.connect = </Root/Material/Texture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = <${ mat }/Texture.outputs:rgb>
 			token outputs:surface
 		}
 		def Shader "Texture"
 		{
 			uniform token info:id = "UsdUVTexture"
-			float2 inputs:st.connect = </Root/Material/Reader.outputs:result>
+			float2 inputs:st.connect = <${ mat }/Reader.outputs:result>
 			float3 outputs:rgb
 		}
 		def Shader "Reader"
@@ -478,6 +478,40 @@ def Xform "Root"
 				assert.deepEqual( uvOf( quad( uvs, textured( 'string inputs:varname = "st"', unused ) ) ), [ 0, 0, 1, 0 ], 'A reader nothing uses does not decide.' );
 
 				assert.ok( uvOf( quad( { Texture_uv: [ 'float2[]', QUAD ] } ) ), 'Without a material, a float2[] primvar is the UV set.' );
+
+				const subsets = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:other = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = ${ QUAD } (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+		def GeomSubset "All"
+		{
+			uniform token elementType = "face"
+			uniform token familyName = "materialBind"
+			int[] indices = [0]
+			rel material:binding = </Root/Sub>
+		}
+	}
+	def Material "Material"
+	{
+		${ textured( 'string inputs:varname = "other"' ) }
+	}
+	def Material "Sub"
+	{
+		${ textured( 'string inputs:varname = "st"', '', '/Root/Sub' ) }
+	}
+}`;
+				assert.deepEqual( uvOf( subsets ), [ 0, 0, 1, 0 ], 'With subsets, the materials they are drawn with decide, not a mesh material they replace.' );
 
 			} );
 
