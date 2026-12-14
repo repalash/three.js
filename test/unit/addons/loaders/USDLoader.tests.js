@@ -890,6 +890,65 @@ def Xform "Root"
 
 			} );
 
+			QUnit.test( 'gives a texture without a coordinate connection the default UV set', ( assert ) => {
+
+				// The normal map reads detail; the color texture has no inputs:st connection
+				const usda = `#usda 1.0
+def Xform "Root"
+{
+	def Mesh "Quad"
+	{
+		int[] faceVertexCounts = [4]
+		int[] faceVertexIndices = [0, 1, 2, 3]
+		point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+		float2[] primvars:detail = [(0.5, 0.5), (0.5, 0.5), (0.5, 0.5), (0.5, 0.5)] (
+			interpolation = "vertex"
+		)
+		texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+			interpolation = "vertex"
+		)
+		rel material:binding = </Root/Material>
+	}
+	def Material "Material"
+	{
+		token outputs:surface.connect = </Root/Material/Surface.outputs:surface>
+		def Shader "Surface"
+		{
+			uniform token info:id = "UsdPreviewSurface"
+			normal3f inputs:normal.connect = </Root/Material/NormalTexture.outputs:rgb>
+			color3f inputs:diffuseColor.connect = </Root/Material/ColorTexture.outputs:rgb>
+			token outputs:surface
+		}
+		def Shader "NormalTexture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float2 inputs:st.connect = </Root/Material/DetailReader.outputs:result>
+			float3 outputs:rgb
+		}
+		def Shader "DetailReader"
+		{
+			uniform token info:id = "UsdPrimvarReader_float2"
+			string inputs:varname = "detail"
+			float2 outputs:result
+		}
+		def Shader "ColorTexture"
+		{
+			uniform token info:id = "UsdUVTexture"
+			asset inputs:file = @/examples/textures/uv_grid_opengl.jpg@
+			float3 outputs:rgb
+		}
+	}
+}`;
+
+				const mesh = new USDLoader().parse( usda ).getObjectByName( 'Quad' );
+				const uvs = ( texture ) => Array.from( mesh.geometry.attributes[ texture.channel === 0 ? 'uv' : 'uv' + texture.channel ].array );
+
+				assert.deepEqual( uvs( mesh.material.normalMap ).slice( 0, 2 ), [ 0.5, 0.5 ], 'The normal map\'s channel holds detail.' );
+				assert.deepEqual( uvs( mesh.material.map ).slice( 0, 4 ), [ 0, 0, 1, 0 ], 'The color texture\'s channel holds the default set, st.' );
+
+			} );
+
 			QUnit.test( 'reads texture coordinates from the primvar the material reads', ( assert ) => {
 
 				const QUAD = '[(0, 0), (1, 0), (1, 1), (0, 1)]';
